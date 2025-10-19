@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { 
   BarChart3, 
   Battery, 
@@ -109,6 +110,7 @@ const shanghaiChargingStations: ChargingStation[] = [
 ]
 
 const SimulationResult = () => {
+  const navigate = useNavigate()
   const [routeData, setRouteData] = useState<RouteData | null>(null)
   const [vehicleData, setVehicleData] = useState<VehicleData | null>(null)
   const [currentBattery, setCurrentBattery] = useState(80)
@@ -342,7 +344,7 @@ const SimulationResult = () => {
 
         // 询问用户是否要跳转到地图页面
         if (confirm(`路线已规划完成！是否跳转到地图页面查看详细路线？`)) {
-          window.location.href = '/map-planning'
+          navigate('/map-planning')
         }
       } else {
         toast.error(`路线规划失败：${data.info || '未知错误'}`)
@@ -470,13 +472,13 @@ const SimulationResult = () => {
             </p>
             <div className="space-x-4">
               <button
-                onClick={() => window.location.href = '/vehicle-setup'}
+                onClick={() => navigate('/vehicle-setup')}
                 className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors"
               >
                 车辆设置
               </button>
               <button
-                onClick={() => window.location.href = '/map-planning'}
+                onClick={() => navigate('/map-planning')}
                 className="px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 transition-colors"
               >
                 地图规划
