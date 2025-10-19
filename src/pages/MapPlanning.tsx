@@ -109,6 +109,7 @@ const MapPlanning = () => {
   const [pendingLocation, setPendingLocation] = useState<{lat: number, lng: number, type: 'start' | 'end'} | null>(null)
   const [startMarker, setStartMarker] = useState<any>(null)
   const [endMarker, setEndMarker] = useState<any>(null)
+  const [routePolyline, setRoutePolyline] = useState<any>(null) // 添加路线多边形状态
 
   // 使用 useRef 来存储最新的状态值，避免闭包问题
   const startPointRef = useRef<{lat: number, lng: number} | null>(null)
@@ -307,6 +308,42 @@ const MapPlanning = () => {
     
     mapInstance.add(marker)
     return marker
+  }
+
+  const addChargingStationMarker = (mapInstance: any, station: ChargingStation) => {
+    const AMap = (window as any).AMap
+    const marker = new AMap.Marker({
+      position: [station.lng, station.lat],
+      title: station.name,
+      icon: new AMap.Icon({
+        size: new AMap.Size(20, 20),
+        image: 'data:image/svg+xml;base64,' + btoa(`
+          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect width="7" height="12" x="2" y="6" rx="1"/>
+            <path d="m12 6 4 6v6a1 1 0 0 1-1 1h-2"/>
+            <circle cx="12" cy="10" r="3"/>
+            <path d="m5 16 1.5-1.5"/>
+            <path d="m11.5 12.5 1.5-1.5"/>
+          </svg>
+        `)
+      })
+    })
+
+    // 添加信息窗口
+    const infoWindow = new AMap.InfoWindow({
+      content: `
+        <div class="p-2">
+          <h3 class="font-semibold text-sm">${station.name}</h3>
+          <p class="text-xs text-gray-600">${station.address}</p>
+        </div>
+      `
+    })
+
+    marker.on('click', () => {
+      infoWindow.open(mapInstance, marker.getPosition())
+    })
+
+    mapInstance.add(marker)
   }
 
   // 使用Web服务API进行逆地理编码和POI搜索
@@ -580,7 +617,7 @@ const MapPlanning = () => {
       // 使用 ref 中的最新起点值
       const currentStartPoint = startPointRef.current
       if (currentStartPoint) {
-        console.log('开始规划路线，起点:', currentStartPoint, '终点:', { lat: location.lat, lng: location.lng })
+        console.log('开始规划路线，起点:', currentStartPoint, '终点:', location)
         toast.success(`已设置终点：${location.name}，开始规划路线...`)
         planRoute(currentStartPoint, { lat: location.lat, lng: location.lng })
       } else {
@@ -594,69 +631,35 @@ const MapPlanning = () => {
     setLocationOptions([])
   }
 
-  const addChargingStationMarker = (mapInstance: any, station: ChargingStation) => {
-    const AMap = (window as any).AMap
-    const marker = new AMap.Marker({
-      position: [station.lng, station.lat],
-      title: station.name,
-      icon: new AMap.Icon({
-        size: new AMap.Size(20, 20),
-        image: 'data:image/svg+xml;base64,' + btoa(`
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect width="7" height="12" x="2" y="6" rx="1"/>
-            <path d="m12 6 4 6v6a1 1 0 0 1-1 1h-2"/>
-            <circle cx="12" cy="10" r="3"/>
-            <path d="m5 16 1.5-1.5"/>
-            <path d="m11.5 12.5 1.5-1.5"/>
-          </svg>
-        `)
-      })
-    })
-
-    // 添加信息窗口
-    const infoWindow = new AMap.InfoWindow({
-      content: `
-        <div class="p-2">
-          <h3 class="font-semibold text-sm">${station.name}</h3>
-          <p class="text-xs text-gray-600">${station.address}</p>
-        </div>
-      `
-    })
-
-    marker.on('click', () => {
-      infoWindow.open(mapInstance, marker.getPosition())
-    })
-
-    mapInstance.add(marker)
-  }
-
+  // 路线规划
   const planRoute = async (start: {lat: number, lng: number}, end: {lat: number, lng: number}) => {
-    console.log('开始路线规划:', { start, end })
-    setIsLoading(true)
-    
     const webServiceKey = import.meta.env.VITE_AMAP_WEB_SERVICE_API_KEY
+    const securityKey = import.meta.env.VITE_AMAP_WEB_SECURITY_API_KEY // 获取安全密钥
     
     if (!webServiceKey) {
-      console.error('Web服务API密钥未配置')
-      toast.error('Web服务API密钥未配置，请检查环境变量')
-      setIsLoading(false)
+      setMapError('Web服务API密钥未配置，请在.env文件中设置VITE_AMAP_WEB_SERVICE_API_KEY')
       return
     }
 
+    setIsLoading(true)
+    console.log('开始路线规划:', { start, end })
+
     try {
-      console.log('使用Web服务API进行路线规划...')
-      
-      // 使用高德地图驾车路径规划API
-      const response = await fetch(
-        `https://restapi.amap.com/v3/direction/driving?` +
+      // 构建请求URL，包含安全密钥
+      let requestUrl = `https://restapi.amap.com/v3/direction/driving?` +
         `origin=${start.lng},${start.lat}&` +
         `destination=${end.lng},${end.lat}&` +
         `key=${webServiceKey}&` +
         `output=json&` +
         `extensions=all&` +
         `strategy=10` // 使用躲避拥堵，路程较短策略
-      )
       
+      // 如果有安全密钥，添加到请求中
+      if (securityKey) {
+        requestUrl += `&jscode=${securityKey}`
+      }
+      
+      const response = await fetch(requestUrl)
       const data = await response.json()
       console.log('Web服务API响应:', data)
       
@@ -859,30 +862,43 @@ const MapPlanning = () => {
 
   // 绘制polyline格式的路线
   const drawPolylineRoute = (polylineStr: string) => {
+    if (!map || !polylineStr) return
+    
+    const AMap = (window as any).AMap
+    if (!AMap) return
+    
     try {
-      const AMap = (window as any).AMap
-      if (!AMap || !map) return
+      // 清除之前的路线
+      if (routePolyline) {
+        map.remove(routePolyline)
+      }
       
-      // 解析polyline字符串为坐标点
-      const points = polylineStr.split(';').map(point => {
-        const [lng, lat] = point.split(',').map(Number)
-        return new AMap.LngLat(lng, lat)
+      // 解码polyline字符串为坐标数组
+      const path = AMap.GeometryUtil.decodePolyline(polylineStr)
+      
+      // 创建路线多边形
+      const polyline = new AMap.Polyline({
+        path: path,
+        strokeColor: '#3b82f6', // 蓝色
+        strokeWeight: 6,
+        strokeOpacity: 0.8,
+        strokeStyle: 'solid',
+        strokeDasharray: [0, 0],
+        lineJoin: 'round',
+        lineCap: 'round',
+        zIndex: 50
       })
       
-      if (points.length > 0) {
-        console.log('绘制Web服务API路线，路径点数量:', points.length)
-        const polyline = new AMap.Polyline({
-          path: points,
-          strokeColor: '#10b981', // 绿色表示备用方案
-          strokeWeight: 6,
-          strokeOpacity: 0.8
-        })
-        
-        map.add(polyline)
-        map.setFitView([polyline])
-      }
+      // 添加到地图
+      map.add(polyline)
+      setRoutePolyline(polyline)
+      
+      // 调整地图视野以包含整个路线
+      map.setFitView([polyline], false, [20, 20, 20, 20])
+      
+      console.log('路线绘制成功')
     } catch (error) {
-      console.error('绘制polyline路线失败:', error)
+      console.error('绘制路线失败:', error)
     }
   }
 
@@ -944,6 +960,7 @@ const MapPlanning = () => {
     setChargingStations([])
     setStartMarker(null)
     setEndMarker(null)
+    setRoutePolyline(null) // 清除路线多边形状态
     
     if (map) {
       map.clearMap()
@@ -958,11 +975,12 @@ const MapPlanning = () => {
 
   // 切换图标显示
   const togglePointIcons = () => {
-    setShowPointIcons(!showPointIcons)
+    const newShowState = !showPointIcons
+    setShowPointIcons(newShowState)
     
     if (!map) return
     
-    if (!showPointIcons) {
+    if (newShowState) {
       // 显示图标
       if (startPoint && !startMarker) {
         const marker = addMarker(map, startPoint, startPointName || '起点', 'green')
